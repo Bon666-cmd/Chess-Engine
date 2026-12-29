@@ -47,6 +47,7 @@ private:
 // Mỗi kỹ thuật một cờ (mặc định tắt) để đo SPRT độc lập trên cùng một binary.
 struct SearchOptions {
     bool aspiration = false;
+    bool pvs = false;
     // @flags
 };
 

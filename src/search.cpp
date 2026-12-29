@@ -314,7 +314,14 @@ Value Searcher::negamax(Position& pos, Value alpha, Value beta, int depth, int p
         const Move m = pick_move(list, scores, i);
         if (!pos.make_move(m)) continue;
         ++legal;
-        const Value score = -negamax(pos, -beta, -alpha, depth - 1, ply + 1);
+        // PVS: nước đầu dùng cửa sổ đầy đủ, các nước sau chỉ cần chứng minh <= alpha.
+        Value score = VALUE_DRAW;
+        bool full_window = !options.pvs || legal == 1;
+        if (!full_window) {
+            score = -negamax(pos, -alpha - 1, -alpha, depth - 1, ply + 1);
+            full_window = score > alpha && score < beta;  // re-search
+        }
+        if (full_window) score = -negamax(pos, -beta, -alpha, depth - 1, ply + 1);
         pos.unmake_move();
         if (stopped_) return VALUE_DRAW;
 

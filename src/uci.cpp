@@ -46,6 +46,7 @@ bool Uci::execute(const std::string& line) {
              "option name Clear Hash type button\n"
              "option name Move Overhead type spin default 30 min 0 max 5000\n"
              "option name UseAspiration type check default false\n"
+             "option name UsePVS type check default false\n"
              // @options
              "uciok");
     } else if (cmd == "isready") {
@@ -136,6 +137,10 @@ void Uci::cmd_setoption(std::istringstream& is) {
     }
     if (name == "UseAspiration") {
         searcher_.options.aspiration = value == "true";
+        return;
+    }
+    if (name == "UsePVS") {
+        searcher_.options.pvs = value == "true";
         return;
     }
     // @setflags
