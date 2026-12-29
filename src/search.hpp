@@ -46,6 +46,7 @@ private:
 
 // Mỗi kỹ thuật một cờ (mặc định tắt) để đo SPRT độc lập trên cùng một binary.
 struct SearchOptions {
+    bool aspiration = false;
     // @flags
 };
 
@@ -71,6 +72,7 @@ public:
     std::uint64_t nodes() const { return nodes_; }
 
 private:
+    Value search_root(Position& pos, int depth);
     Value negamax(Position& pos, Value alpha, Value beta, int depth, int ply);
     Value qsearch(Position& pos, Value alpha, Value beta, int ply);
 

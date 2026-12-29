@@ -174,7 +174,7 @@ Move Searcher::think(Position& pos, const SearchLimits& limits,
     const int max_depth = std::clamp(limits.depth.value_or(MAX_PLY - 1), 1, MAX_PLY - 1);
     for (int depth = 1; legal.size() && depth <= max_depth; ++depth) {
         seldepth_ = 0;
-        const Value score = negamax(pos, -VALUE_INF, VALUE_INF, depth, 0);
+        const Value score = search_root(pos, depth);
         if (stopped_) break;  // root_best_ vẫn giữ nước tốt nhất đã tìm xong
         last_score_ = score;
         report(depth, score);
@@ -187,6 +187,34 @@ Move Searcher::think(Position& pos, const SearchLimits& limits,
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
 
     return root_best_;
+}
+
+// Aspiration Windows: thử cửa sổ hẹp quanh điểm của iteration trước.
+Value Searcher::search_root(Position& pos, int depth) {
+    const Value prev = last_score_;
+    if (!options.aspiration || depth < 5 || std::abs(prev) >= VALUE_MATE_IN_MAX_PLY)
+        return negamax(pos, -VALUE_INF, VALUE_INF, depth, 0);
+
+    int delta = 25;
+    Value alpha = std::max(prev - delta, -VALUE_INF);
+    Value beta = std::min(prev + delta, VALUE_INF);
+    for (;;) {
+        const Value score = negamax(pos, alpha, beta, depth, 0);
+        if (stopped_) return score;
+        if (score <= alpha) {  // fail-low: kéo beta xuống, mở alpha
+            beta = (alpha + beta) / 2;
+            alpha = std::max(score - delta, -VALUE_INF);
+        } else if (score >= beta) {  // fail-high
+            beta = std::min(score + delta, VALUE_INF);
+        } else {
+            return score;
+        }
+        delta += delta / 2;
+        if (delta > 500 || std::abs(score) >= VALUE_MATE_IN_MAX_PLY) {
+            alpha = -VALUE_INF;
+            beta = VALUE_INF;
+        }
+    }
 }
 
 void Searcher::update_pv(Move m, int ply) {
