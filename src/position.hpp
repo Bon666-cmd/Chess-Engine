@@ -59,6 +59,10 @@ public:
     std::uint8_t castling_rights() const { return castling_; }
     Square ep_square() const { return ep_square_; }
     int halfmove_clock() const { return halfmove_clock_; }
+    int plies_from_null() const { return plies_from_null_; }
+    bool has_non_pawn_material(Color c) const {
+        return (pieces(c) & ~(pieces(c, PAWN) | pieces(c, KING))) != 0;
+    }
     Key key() const { return key_; }
     Key compute_key() const;  // tính lại từ đầu, dùng để kiểm tra
 

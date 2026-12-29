@@ -47,6 +47,7 @@ bool Uci::execute(const std::string& line) {
              "option name Move Overhead type spin default 30 min 0 max 5000\n"
              "option name UseAspiration type check default false\n"
              "option name UsePVS type check default false\n"
+             "option name UseNMP type check default false\n"
              // @options
              "uciok");
     } else if (cmd == "isready") {
@@ -141,6 +142,10 @@ void Uci::cmd_setoption(std::istringstream& is) {
     }
     if (name == "UsePVS") {
         searcher_.options.pvs = value == "true";
+        return;
+    }
+    if (name == "UseNMP") {
+        searcher_.options.nmp = value == "true";
         return;
     }
     // @setflags

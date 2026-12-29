@@ -297,12 +297,33 @@ Value Searcher::negamax(Position& pos, Value alpha, Value beta, int depth, int p
     }
     if (ply == 0) tt_move = root_best_;
 
+    const Color us = pos.side_to_move();
+    const bool pv_node = beta - alpha > 1;
+
+    // Cắt tỉa cấp node: chỉ ngoài PV, không bị chiếu, beta không phải điểm mate.
+    if (ply > 0 && !pv_node && !in_check && std::abs(beta) < VALUE_MATE_IN_MAX_PLY &&
+        options.nmp) {
+        const Value eval = evaluate(pos);
+
+        // Null Move Pruning: bỏ lượt mà vẫn >= beta thì gần như chắc chắn cắt được.
+        // plies_from_null > 0 chặn hai null liên tiếp; còn mỗi Tốt + Vua thì dễ zugzwang.
+        if (options.nmp && depth >= 3 && eval >= beta && pos.plies_from_null() > 0 &&
+            pos.has_non_pawn_material(us)) {
+            const int r = 3 + depth / 4;
+            pos.make_null_move();
+            const Value score = -negamax(pos, -beta, -beta + 1, depth - 1 - r, ply + 1);
+            pos.unmake_null_move();
+            if (stopped_) return VALUE_DRAW;
+            // Không trả về mate chưa được chứng minh; không ghi TT.
+            if (score >= beta) return score >= VALUE_MATE_IN_MAX_PLY ? beta : score;
+        }
+    }
+
     MoveList list;
     generate_pseudo_legal(pos, list);
     int scores[MAX_MOVES];
     score_moves(pos, list, scores, tt_move, ply);
 
-    const Color us = pos.side_to_move();
     const Value alpha_orig = alpha;
     Value best = -VALUE_INF;
     Move best_move = Move::none();

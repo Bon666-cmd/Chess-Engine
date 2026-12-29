@@ -48,6 +48,7 @@ private:
 struct SearchOptions {
     bool aspiration = false;
     bool pvs = false;
+    bool nmp = false;
     // @flags
 };
 
