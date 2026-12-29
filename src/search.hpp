@@ -49,6 +49,7 @@ struct SearchOptions {
     bool aspiration = false;
     bool pvs = false;
     bool nmp = false;
+    bool lmr = false;
     // @flags
 };
 
@@ -103,6 +104,7 @@ private:
     Move root_best_ = Move::none();
     Value last_score_ = 0;
 
+    int lmr_[64][64];  // [depth][số thứ tự nước]
     Move killers_[MAX_PLY][2];
     int history_[COLOR_NB][SQUARE_NB][SQUARE_NB];
     Move pv_[MAX_PLY + 1][MAX_PLY + 1];  // triangular PV table

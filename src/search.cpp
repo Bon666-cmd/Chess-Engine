@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstdlib>
 #include <thread>
 #include <utility>
@@ -106,6 +107,9 @@ int TranspositionTable::hashfull() const {
 
 Searcher::Searcher(Output out) : out_(std::move(out)) {
     tt_.resize(16);
+    for (int d = 0; d < 64; ++d)
+        for (int n = 0; n < 64; ++n)
+            lmr_[d][n] = d && n ? static_cast<int>(0.75 + std::log(d) * std::log(n) / 2.25) : 0;
     clear();
 }
 
@@ -335,18 +339,31 @@ Value Searcher::negamax(Position& pos, Value alpha, Value beta, int depth, int p
         const Move m = pick_move(list, scores, i);
         if (!pos.make_move(m)) continue;
         ++legal;
+        const bool quiet = !m.is_capture() && !m.is_promotion();
+
+        // LMR: nước yên tĩnh, xếp muộn được search nông hơn trước.
+        int r = 0;
+        if (options.lmr && depth >= 3 && legal > 3 && quiet && !in_check && m != tt_move &&
+            m != killers_[ply][0] && m != killers_[ply][1] && !pos.in_check()) {  // không chiếu
+            r = lmr_[std::min(depth, 63)][std::min(legal, 63)] - (pv_node ? 1 : 0);
+            r = std::clamp(r, 0, depth - 2);
+        }
+
         // PVS: nước đầu dùng cửa sổ đầy đủ, các nước sau chỉ cần chứng minh <= alpha.
         Value score = VALUE_DRAW;
-        bool full_window = !options.pvs || legal == 1;
+        bool full_window = legal == 1 || (!options.pvs && r == 0);
         if (!full_window) {
-            score = -negamax(pos, -alpha - 1, -alpha, depth - 1, ply + 1);
-            full_window = score > alpha && score < beta;  // re-search
+            score = -negamax(pos, -alpha - 1, -alpha, depth - 1 - r, ply + 1);
+            // Re-search 1: nước bị giảm depth lại vượt alpha.
+            if (r > 0 && options.pvs && score > alpha)
+                score = -negamax(pos, -alpha - 1, -alpha, depth - 1, ply + 1);
+            // Re-search 2: cửa sổ đầy đủ, depth đầy đủ.
+            full_window = score > alpha && (!options.pvs || score < beta);
         }
         if (full_window) score = -negamax(pos, -beta, -alpha, depth - 1, ply + 1);
         pos.unmake_move();
         if (stopped_) return VALUE_DRAW;
 
-        const bool quiet = !m.is_capture() && !m.is_promotion();
         if (score > best) {
             best = score;
             if (score > alpha) {

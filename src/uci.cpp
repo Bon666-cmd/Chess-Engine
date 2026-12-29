@@ -48,6 +48,7 @@ bool Uci::execute(const std::string& line) {
              "option name UseAspiration type check default false\n"
              "option name UsePVS type check default false\n"
              "option name UseNMP type check default false\n"
+             "option name UseLMR type check default false\n"
              // @options
              "uciok");
     } else if (cmd == "isready") {
@@ -146,6 +147,10 @@ void Uci::cmd_setoption(std::istringstream& is) {
     }
     if (name == "UseNMP") {
         searcher_.options.nmp = value == "true";
+        return;
+    }
+    if (name == "UseLMR") {
+        searcher_.options.lmr = value == "true";
         return;
     }
     // @setflags
