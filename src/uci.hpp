@@ -28,6 +28,7 @@ private:
     void cmd_setoption(std::istringstream& is);
     void cmd_go(std::istringstream& is);
     void cmd_perft(int depth);
+    void cmd_bench(int depth);
     void start_search(const SearchLimits& limits, Searcher::Clock::time_point start);
     void stop_search();
     void send(std::string_view msg);  // thread-safe, luôn flush

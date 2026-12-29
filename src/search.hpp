@@ -44,12 +44,19 @@ private:
     std::uint8_t generation_ = 0;
 };
 
+// Mỗi kỹ thuật một cờ (mặc định tắt) để đo SPRT độc lập trên cùng một binary.
+struct SearchOptions {
+    // @flags
+};
+
 class Searcher {
 public:
     using Clock = std::chrono::steady_clock;
     using Output = std::function<void(const std::string&)>;
 
     explicit Searcher(Output out = {});
+
+    SearchOptions options;
 
     void set_hash(std::size_t mb) { tt_.resize(mb); }
     void set_move_overhead(int ms) { overhead_ = ms; }

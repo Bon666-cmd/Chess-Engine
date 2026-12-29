@@ -45,6 +45,7 @@ bool Uci::execute(const std::string& line) {
              "option name Hash type spin default 16 min 1 max 4096\n"
              "option name Clear Hash type button\n"
              "option name Move Overhead type spin default 30 min 0 max 5000\n"
+             // @options
              "uciok");
     } else if (cmd == "isready") {
         send("readyok");  // phải trả lời cả khi đang search
@@ -66,6 +67,9 @@ bool Uci::execute(const std::string& line) {
         std::ostringstream os;
         pos_.print_ascii(os);
         send(os.str());
+    } else if (cmd == "bench") {  // ngoài chuẩn UCI
+        int depth = 0;
+        cmd_bench(read(is, depth) && depth > 0 && depth < MAX_PLY ? depth : 7);
     } else if (cmd == "quit") {
         return false;
     } else if (!cmd.empty()) {
@@ -129,6 +133,7 @@ void Uci::cmd_setoption(std::istringstream& is) {
         searcher_.clear();
         return;
     }
+    // @setflags
     std::istringstream number(value);
     long long n = 0;
     if (!(number >> n)) return;
@@ -184,6 +189,29 @@ void Uci::cmd_perft(int depth) {
     const std::uint64_t nodes = divide(pos_, depth, os);
     os << "\nNodes searched: " << nodes;
     send(os.str());
+}
+
+// Tổng node ở depth cố định: "chữ ký" để biết một thay đổi có đổi cây search không.
+void Uci::cmd_bench(int depth) {
+    static constexpr std::string_view FENS[] = {
+        START_FEN,
+        "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1",
+        "8/2p5/3p4/KP5r/1R3p1k/8/4P1P1/8 w - - 0 1",
+        "r4rk1/1pp1qppp/p1np1n2/2b1p1B1/2B1P1b1/P1NP1N2/1PP1QPPP/R4RK1 w - - 0 10",
+    };
+    stop_search();
+    stop_.store(false);
+    SearchLimits limits;
+    limits.depth = depth;
+    std::uint64_t total = 0;
+    for (const std::string_view fen : FENS) {
+        if (!search_pos_.parse_fen(fen)) continue;
+        searcher_.clear();
+        searcher_.think(search_pos_, limits, stop_);
+        total += searcher_.nodes();
+    }
+    searcher_.clear();
+    send("bench nodes " + std::to_string(total));
 }
 
 void Uci::start_search(const SearchLimits& limits, Searcher::Clock::time_point start) {
