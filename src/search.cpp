@@ -306,8 +306,11 @@ Value Searcher::negamax(Position& pos, Value alpha, Value beta, int depth, int p
 
     // Cắt tỉa cấp node: chỉ ngoài PV, không bị chiếu, beta không phải điểm mate.
     if (ply > 0 && !pv_node && !in_check && std::abs(beta) < VALUE_MATE_IN_MAX_PLY &&
-        options.nmp) {
+        (options.nmp || options.rfp)) {
         const Value eval = evaluate(pos);
+
+        // Reverse Futility: gần lá, eval vượt beta một khoảng lớn.
+        if (options.rfp && depth <= 6 && eval - 80 * depth >= beta) return eval;
 
         // Null Move Pruning: bỏ lượt mà vẫn >= beta thì gần như chắc chắn cắt được.
         // plies_from_null > 0 chặn hai null liên tiếp; còn mỗi Tốt + Vua thì dễ zugzwang.
