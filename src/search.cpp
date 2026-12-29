@@ -338,11 +338,27 @@ Value Searcher::negamax(Position& pos, Value alpha, Value beta, int depth, int p
     int quiet_count = 0;
     int legal = 0;
 
+    // Futility: ở gần lá, nước yên tĩnh khó nâng được eval quá thấp lên tới alpha.
+    Value futility_value = VALUE_INF;
+    if (options.futility && !pv_node && !in_check && depth <= 3 &&
+        std::abs(alpha) < VALUE_MATE_IN_MAX_PLY) {
+        const Value v = evaluate(pos) + 100 + 100 * depth;
+        if (v <= alpha) futility_value = v;
+    }
+
     for (int i = 0; i < list.size(); ++i) {
         const Move m = pick_move(list, scores, i);
         if (!pos.make_move(m)) continue;
         ++legal;
         const bool quiet = !m.is_capture() && !m.is_promotion();
+
+        // Chỉ bỏ khi đã có một nước không dẫn tới bị mate; không bỏ nước chiếu.
+        if (futility_value != VALUE_INF && quiet && best > -VALUE_MATE_IN_MAX_PLY &&
+            !pos.in_check()) {
+            pos.unmake_move();
+            best = std::max(best, futility_value);  // giữ upper bound trung thực cho TT
+            continue;
+        }
 
         // LMR: nước yên tĩnh, xếp muộn được search nông hơn trước.
         int r = 0;

@@ -51,6 +51,7 @@ struct SearchOptions {
     bool nmp = false;
     bool lmr = false;
     bool rfp = false;
+    bool futility = false;
     // @flags
 };
 
