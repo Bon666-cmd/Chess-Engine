@@ -1,0 +1,115 @@
+From 14591cfdc6afe5bc1baa176be7923974c6af2131 Mon Sep 17 00:00:00 2001
+From: engine <a@b>
+Date: Tue, 29 Dec 2026 13:45:54 +0000
+Subject: [PATCH 5/7] Patch 4: Late Move Reductions
+
+---
+ src/search.cpp | 25 +++++++++++++++++++++----
+ src/search.hpp |  2 ++
+ src/uci.cpp    |  5 +++++
+ 3 files changed, 28 insertions(+), 4 deletions(-)
+
+diff --git a/src/search.cpp b/src/search.cpp
+index ff4f9bf..cedd636 100644
+--- a/src/search.cpp
++++ b/src/search.cpp
+@@ -2,6 +2,7 @@
+ 
+ #include <algorithm>
+ #include <bit>
++#include <cmath>
+ #include <cstdlib>
+ #include <thread>
+ #include <utility>
+@@ -106,6 +107,9 @@ int TranspositionTable::hashfull() const {
+ 
+ Searcher::Searcher(Output out) : out_(std::move(out)) {
+     tt_.resize(16);
++    for (int d = 0; d < 64; ++d)
++        for (int n = 0; n < 64; ++n)
++            lmr_[d][n] = d && n ? static_cast<int>(0.75 + std::log(d) * std::log(n) / 2.25) : 0;
+     clear();
+ }
+ 
+@@ -335,18 +339,31 @@ Value Searcher::negamax(Position& pos, Value alpha, Value beta, int depth, int p
+         const Move m = pick_move(list, scores, i);
+         if (!pos.make_move(m)) continue;
+         ++legal;
++        const bool quiet = !m.is_capture() && !m.is_promotion();
++
++        // LMR: nước yên tĩnh, xếp muộn được search nông hơn trước.
++        int r = 0;
++        if (options.lmr && depth >= 3 && legal > 3 && quiet && !in_check && m != tt_move &&
++            m != killers_[ply][0] && m != killers_[ply][1] && !pos.in_check()) {  // không chiếu
++            r = lmr_[std::min(depth, 63)][std::min(legal, 63)] - (pv_node ? 1 : 0);
++            r = std::clamp(r, 0, depth - 2);
++        }
++
+         // PVS: nước đầu dùng cửa sổ đầy đủ, các nước sau chỉ cần chứng minh <= alpha.
+         Value score = VALUE_DRAW;
+-        bool full_window = !options.pvs || legal == 1;
++        bool full_window = legal == 1 || (!options.pvs && r == 0);
+         if (!full_window) {
+-            score = -negamax(pos, -alpha - 1, -alpha, depth - 1, ply + 1);
+-            full_window = score > alpha && score < beta;  // re-search
++            score = -negamax(pos, -alpha - 1, -alpha, depth - 1 - r, ply + 1);
++            // Re-search 1: nước bị giảm depth lại vượt alpha.
++            if (r > 0 && options.pvs && score > alpha)
++                score = -negamax(pos, -alpha - 1, -alpha, depth - 1, ply + 1);
++            // Re-search 2: cửa sổ đầy đủ, depth đầy đủ.
++            full_window = score > alpha && (!options.pvs || score < beta);
+         }
+         if (full_window) score = -negamax(pos, -beta, -alpha, depth - 1, ply + 1);
+         pos.unmake_move();
+         if (stopped_) return VALUE_DRAW;
+ 
+-        const bool quiet = !m.is_capture() && !m.is_promotion();
+         if (score > best) {
+             best = score;
+             if (score > alpha) {
+diff --git a/src/search.hpp b/src/search.hpp
+index 15e761e..e3383d5 100644
+--- a/src/search.hpp
++++ b/src/search.hpp
+@@ -49,6 +49,7 @@ struct SearchOptions {
+     bool aspiration = false;
+     bool pvs = false;
+     bool nmp = false;
++    bool lmr = false;
+     // @flags
+ };
+ 
+@@ -103,6 +104,7 @@ private:
+     Move root_best_ = Move::none();
+     Value last_score_ = 0;
+ 
++    int lmr_[64][64];  // [depth][số thứ tự nước]
+     Move killers_[MAX_PLY][2];
+     int history_[COLOR_NB][SQUARE_NB][SQUARE_NB];
+     Move pv_[MAX_PLY + 1][MAX_PLY + 1];  // triangular PV table
+diff --git a/src/uci.cpp b/src/uci.cpp
+index 1178640..28f7d2b 100644
+--- a/src/uci.cpp
++++ b/src/uci.cpp
+@@ -48,6 +48,7 @@ bool Uci::execute(const std::string& line) {
+              "option name UseAspiration type check default false\n"
+              "option name UsePVS type check default false\n"
+              "option name UseNMP type check default false\n"
++             "option name UseLMR type check default false\n"
+              // @options
+              "uciok");
+     } else if (cmd == "isready") {
+@@ -148,6 +149,10 @@ void Uci::cmd_setoption(std::istringstream& is) {
+         searcher_.options.nmp = value == "true";
+         return;
+     }
++    if (name == "UseLMR") {
++        searcher_.options.lmr = value == "true";
++        return;
++    }
+     // @setflags
+     std::istringstream number(value);
+     long long n = 0;
+-- 
+2.43.0
+

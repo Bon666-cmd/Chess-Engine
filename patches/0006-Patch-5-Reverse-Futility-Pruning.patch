@@ -1,0 +1,67 @@
+From 25c225b0c102492652555684a7fca4688156e0d0 Mon Sep 17 00:00:00 2001
+From: engine <a@b>
+Date: Tue, 29 Dec 2026 13:45:54 +0000
+Subject: [PATCH 6/7] Patch 5: Reverse Futility Pruning
+
+---
+ src/search.cpp | 5 ++++-
+ src/search.hpp | 1 +
+ src/uci.cpp    | 5 +++++
+ 3 files changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/src/search.cpp b/src/search.cpp
+index cedd636..2b29dde 100644
+--- a/src/search.cpp
++++ b/src/search.cpp
+@@ -306,9 +306,12 @@ Value Searcher::negamax(Position& pos, Value alpha, Value beta, int depth, int p
+ 
+     // Cắt tỉa cấp node: chỉ ngoài PV, không bị chiếu, beta không phải điểm mate.
+     if (ply > 0 && !pv_node && !in_check && std::abs(beta) < VALUE_MATE_IN_MAX_PLY &&
+-        options.nmp) {
++        (options.nmp || options.rfp)) {
+         const Value eval = evaluate(pos);
+ 
++        // Reverse Futility: gần lá, eval vượt beta một khoảng lớn.
++        if (options.rfp && depth <= 6 && eval - 80 * depth >= beta) return eval;
++
+         // Null Move Pruning: bỏ lượt mà vẫn >= beta thì gần như chắc chắn cắt được.
+         // plies_from_null > 0 chặn hai null liên tiếp; còn mỗi Tốt + Vua thì dễ zugzwang.
+         if (options.nmp && depth >= 3 && eval >= beta && pos.plies_from_null() > 0 &&
+diff --git a/src/search.hpp b/src/search.hpp
+index e3383d5..b04fbe7 100644
+--- a/src/search.hpp
++++ b/src/search.hpp
+@@ -50,6 +50,7 @@ struct SearchOptions {
+     bool pvs = false;
+     bool nmp = false;
+     bool lmr = false;
++    bool rfp = false;
+     // @flags
+ };
+ 
+diff --git a/src/uci.cpp b/src/uci.cpp
+index 28f7d2b..3539e29 100644
+--- a/src/uci.cpp
++++ b/src/uci.cpp
+@@ -49,6 +49,7 @@ bool Uci::execute(const std::string& line) {
+              "option name UsePVS type check default false\n"
+              "option name UseNMP type check default false\n"
+              "option name UseLMR type check default false\n"
++             "option name UseRFP type check default false\n"
+              // @options
+              "uciok");
+     } else if (cmd == "isready") {
+@@ -153,6 +154,10 @@ void Uci::cmd_setoption(std::istringstream& is) {
+         searcher_.options.lmr = value == "true";
+         return;
+     }
++    if (name == "UseRFP") {
++        searcher_.options.rfp = value == "true";
++        return;
++    }
+     // @setflags
+     std::istringstream number(value);
+     long long n = 0;
+-- 
+2.43.0
+

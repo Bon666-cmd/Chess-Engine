@@ -1,0 +1,105 @@
+From 8f4e79259bd38b55999ee82478489696010f494c Mon Sep 17 00:00:00 2001
+From: engine <a@b>
+Date: Tue, 29 Dec 2026 13:45:54 +0000
+Subject: [PATCH 2/7] Patch 1: Aspiration Windows
+
+---
+ src/search.cpp | 30 +++++++++++++++++++++++++++++-
+ src/search.hpp |  2 ++
+ src/uci.cpp    |  5 +++++
+ 3 files changed, 36 insertions(+), 1 deletion(-)
+
+diff --git a/src/search.cpp b/src/search.cpp
+index 4907ce1..b414a30 100644
+--- a/src/search.cpp
++++ b/src/search.cpp
+@@ -174,7 +174,7 @@ Move Searcher::think(Position& pos, const SearchLimits& limits,
+     const int max_depth = std::clamp(limits.depth.value_or(MAX_PLY - 1), 1, MAX_PLY - 1);
+     for (int depth = 1; legal.size() && depth <= max_depth; ++depth) {
+         seldepth_ = 0;
+-        const Value score = negamax(pos, -VALUE_INF, VALUE_INF, depth, 0);
++        const Value score = search_root(pos, depth);
+         if (stopped_) break;  // root_best_ vẫn giữ nước tốt nhất đã tìm xong
+         last_score_ = score;
+         report(depth, score);
+@@ -189,6 +189,34 @@ Move Searcher::think(Position& pos, const SearchLimits& limits,
+     return root_best_;
+ }
+ 
++// Aspiration Windows: thử cửa sổ hẹp quanh điểm của iteration trước.
++Value Searcher::search_root(Position& pos, int depth) {
++    const Value prev = last_score_;
++    if (!options.aspiration || depth < 5 || std::abs(prev) >= VALUE_MATE_IN_MAX_PLY)
++        return negamax(pos, -VALUE_INF, VALUE_INF, depth, 0);
++
++    int delta = 25;
++    Value alpha = std::max(prev - delta, -VALUE_INF);
++    Value beta = std::min(prev + delta, VALUE_INF);
++    for (;;) {
++        const Value score = negamax(pos, alpha, beta, depth, 0);
++        if (stopped_) return score;
++        if (score <= alpha) {  // fail-low: kéo beta xuống, mở alpha
++            beta = (alpha + beta) / 2;
++            alpha = std::max(score - delta, -VALUE_INF);
++        } else if (score >= beta) {  // fail-high
++            beta = std::min(score + delta, VALUE_INF);
++        } else {
++            return score;
++        }
++        delta += delta / 2;
++        if (delta > 500 || std::abs(score) >= VALUE_MATE_IN_MAX_PLY) {
++            alpha = -VALUE_INF;
++            beta = VALUE_INF;
++        }
++    }
++}
++
+ void Searcher::update_pv(Move m, int ply) {
+     pv_[ply][ply] = m;
+     for (int i = ply + 1; i < pv_length_[ply + 1]; ++i) pv_[ply][i] = pv_[ply + 1][i];
+diff --git a/src/search.hpp b/src/search.hpp
+index 48b88ef..c1d4fff 100644
+--- a/src/search.hpp
++++ b/src/search.hpp
+@@ -46,6 +46,7 @@ private:
+ 
+ // Mỗi kỹ thuật một cờ (mặc định tắt) để đo SPRT độc lập trên cùng một binary.
+ struct SearchOptions {
++    bool aspiration = false;
+     // @flags
+ };
+ 
+@@ -71,6 +72,7 @@ public:
+     std::uint64_t nodes() const { return nodes_; }
+ 
+ private:
++    Value search_root(Position& pos, int depth);
+     Value negamax(Position& pos, Value alpha, Value beta, int depth, int ply);
+     Value qsearch(Position& pos, Value alpha, Value beta, int ply);
+ 
+diff --git a/src/uci.cpp b/src/uci.cpp
+index facc8f1..5904386 100644
+--- a/src/uci.cpp
++++ b/src/uci.cpp
+@@ -45,6 +45,7 @@ bool Uci::execute(const std::string& line) {
+              "option name Hash type spin default 16 min 1 max 4096\n"
+              "option name Clear Hash type button\n"
+              "option name Move Overhead type spin default 30 min 0 max 5000\n"
++             "option name UseAspiration type check default false\n"
+              // @options
+              "uciok");
+     } else if (cmd == "isready") {
+@@ -133,6 +134,10 @@ void Uci::cmd_setoption(std::istringstream& is) {
+         searcher_.clear();
+         return;
+     }
++    if (name == "UseAspiration") {
++        searcher_.options.aspiration = value == "true";
++        return;
++    }
+     // @setflags
+     std::istringstream number(value);
+     long long n = 0;
+-- 
+2.43.0
+

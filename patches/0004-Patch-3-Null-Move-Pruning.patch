@@ -1,0 +1,104 @@
+From 02aba1e8072ef5d0b42879a6ce7777ab83f609a6 Mon Sep 17 00:00:00 2001
+From: engine <a@b>
+Date: Tue, 29 Dec 2026 13:45:54 +0000
+Subject: [PATCH 4/7] Patch 3: Null Move Pruning
+
+---
+ src/position.hpp |  4 ++++
+ src/search.cpp   | 23 ++++++++++++++++++++++-
+ src/search.hpp   |  1 +
+ src/uci.cpp      |  5 +++++
+ 4 files changed, 32 insertions(+), 1 deletion(-)
+
+diff --git a/src/position.hpp b/src/position.hpp
+index 2ae5e45..7f17e9b 100644
+--- a/src/position.hpp
++++ b/src/position.hpp
+@@ -59,6 +59,10 @@ public:
+     std::uint8_t castling_rights() const { return castling_; }
+     Square ep_square() const { return ep_square_; }
+     int halfmove_clock() const { return halfmove_clock_; }
++    int plies_from_null() const { return plies_from_null_; }
++    bool has_non_pawn_material(Color c) const {
++        return (pieces(c) & ~(pieces(c, PAWN) | pieces(c, KING))) != 0;
++    }
+     Key key() const { return key_; }
+     Key compute_key() const;  // tính lại từ đầu, dùng để kiểm tra
+ 
+diff --git a/src/search.cpp b/src/search.cpp
+index f63790d..ff4f9bf 100644
+--- a/src/search.cpp
++++ b/src/search.cpp
+@@ -297,12 +297,33 @@ Value Searcher::negamax(Position& pos, Value alpha, Value beta, int depth, int p
+     }
+     if (ply == 0) tt_move = root_best_;
+ 
++    const Color us = pos.side_to_move();
++    const bool pv_node = beta - alpha > 1;
++
++    // Cắt tỉa cấp node: chỉ ngoài PV, không bị chiếu, beta không phải điểm mate.
++    if (ply > 0 && !pv_node && !in_check && std::abs(beta) < VALUE_MATE_IN_MAX_PLY &&
++        options.nmp) {
++        const Value eval = evaluate(pos);
++
++        // Null Move Pruning: bỏ lượt mà vẫn >= beta thì gần như chắc chắn cắt được.
++        // plies_from_null > 0 chặn hai null liên tiếp; còn mỗi Tốt + Vua thì dễ zugzwang.
++        if (options.nmp && depth >= 3 && eval >= beta && pos.plies_from_null() > 0 &&
++            pos.has_non_pawn_material(us)) {
++            const int r = 3 + depth / 4;
++            pos.make_null_move();
++            const Value score = -negamax(pos, -beta, -beta + 1, depth - 1 - r, ply + 1);
++            pos.unmake_null_move();
++            if (stopped_) return VALUE_DRAW;
++            // Không trả về mate chưa được chứng minh; không ghi TT.
++            if (score >= beta) return score >= VALUE_MATE_IN_MAX_PLY ? beta : score;
++        }
++    }
++
+     MoveList list;
+     generate_pseudo_legal(pos, list);
+     int scores[MAX_MOVES];
+     score_moves(pos, list, scores, tt_move, ply);
+ 
+-    const Color us = pos.side_to_move();
+     const Value alpha_orig = alpha;
+     Value best = -VALUE_INF;
+     Move best_move = Move::none();
+diff --git a/src/search.hpp b/src/search.hpp
+index 184fbc4..15e761e 100644
+--- a/src/search.hpp
++++ b/src/search.hpp
+@@ -48,6 +48,7 @@ private:
+ struct SearchOptions {
+     bool aspiration = false;
+     bool pvs = false;
++    bool nmp = false;
+     // @flags
+ };
+ 
+diff --git a/src/uci.cpp b/src/uci.cpp
+index 3bbecf0..1178640 100644
+--- a/src/uci.cpp
++++ b/src/uci.cpp
+@@ -47,6 +47,7 @@ bool Uci::execute(const std::string& line) {
+              "option name Move Overhead type spin default 30 min 0 max 5000\n"
+              "option name UseAspiration type check default false\n"
+              "option name UsePVS type check default false\n"
++             "option name UseNMP type check default false\n"
+              // @options
+              "uciok");
+     } else if (cmd == "isready") {
+@@ -143,6 +144,10 @@ void Uci::cmd_setoption(std::istringstream& is) {
+         searcher_.options.pvs = value == "true";
+         return;
+     }
++    if (name == "UseNMP") {
++        searcher_.options.nmp = value == "true";
++        return;
++    }
+     // @setflags
+     std::istringstream number(value);
+     long long n = 0;
+-- 
+2.43.0
+
